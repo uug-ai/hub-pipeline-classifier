@@ -64,5 +64,6 @@ jobs:
       gitops_repo: "uug-ai/gitops"
       gitops_file: "environments/staging/kerberos-hub/hub-pipeline-classifier.yaml"
       gitops_key: ".spec.template.spec.containers[0].image"
-      gitops_value: "uug-ai/hub-pipeline-classifier:${{ inputs.existing_tag || needs.bump-release.outputs.tag }}"
+      # The registry this workflow pushes and signs.
+      gitops_value: "ghcr.io/uug-ai/hub-pipeline-classifier:${{ inputs.existing_tag || needs.bump-release.outputs.tag }}"
     secrets: inherit
