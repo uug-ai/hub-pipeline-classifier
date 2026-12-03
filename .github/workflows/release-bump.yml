@@ -1,0 +1,68 @@
+name: Bump release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Which part of the version to bump"
+        required: true
+        default: patch
+        type: choice
+        options:
+          - major
+          - minor
+          - patch
+      existing_tag:
+        description: Existing release to retry (empty creates the next version)
+        type: string
+        default: ""
+      publish:
+        description: Publish after the build (false builds without creating a version)
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  packages: write
+  # Keyless cosign signing of the release manifest.
+  id-token: write
+
+jobs:
+  # Keep the release draft until the image is published and signed.
+  bump-release:
+    if: inputs.publish && inputs.existing_tag == ''
+    uses: uug-ai/workflows/.github/workflows/release-bump.yml@main
+    with:
+      bump: ${{ github.event.inputs.bump }}
+      draft: true
+    secrets: inherit
+
+  # Standard (not hardened) build, signed. The image does not meet the hardened
+  # worker contract yet: no /metrics endpoint, QUEUE_* instead of RABBITMQ_*
+  # variables, a Debian base with a shell and build tools, root user, and
+  # Python dependencies with open advisories. Hardening is tracked separately.
+  release:
+    needs: bump-release
+    if: ${{ always() && !cancelled() && (needs.bump-release.result == 'success' || needs.bump-release.result == 'skipped') }}
+    uses: uug-ai/workflows/.github/workflows/release-create.yml@main
+    with:
+      organization: uug-ai
+      project: ${{ github.event.repository.name }}
+      tag: ${{ inputs.existing_tag || needs.bump-release.outputs.tag }}
+      docker_context: "."
+      sign: true
+      publish: ${{ inputs.publish }}
+      finalize_release: true
+      # Dependencies come from PyPI and public GitHub; no credentials needed.
+      use_private_module_auth: false
+      runner_matrix: >-
+        [
+          {"architecture":"amd64","runner":"ubuntu-24.04"},
+          {"architecture":"arm64","runner":"ubuntu-24.04-arm"}
+        ]
+      create_gitops_pr: ${{ inputs.publish }}
+      gitops_repo: "uug-ai/gitops"
+      gitops_file: "environments/staging/kerberos-hub/hub-pipeline-classifier.yaml"
+      gitops_key: ".spec.template.spec.containers[0].image"
+      gitops_value: "uug-ai/hub-pipeline-classifier:${{ inputs.existing_tag || needs.bump-release.outputs.tag }}"
+    secrets: inherit
