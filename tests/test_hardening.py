@@ -37,12 +37,24 @@ class FakeChannel:
         self.body = body
         self.declared = False
         self.published = []
+        self.get_calls = []
+        self.acked = []
+        self.nacked = []
 
     def queue_declare(self, *args, **kwargs):
         self.declared = True
 
     def basic_get(self, *args, **kwargs):
-        return None, None, self.body
+        self.get_calls.append(kwargs)
+        if self.body is None:
+            return None, None, None
+        return types.SimpleNamespace(delivery_tag=len(self.get_calls)), None, self.body
+
+    def basic_ack(self, delivery_tag):
+        self.acked.append(delivery_tag)
+
+    def basic_nack(self, delivery_tag, requeue):
+        self.nacked.append((delivery_tag, requeue))
 
     def basic_publish(self, **kwargs):
         self.published.append(kwargs)
@@ -151,6 +163,77 @@ class RabbitMQHardeningTest(unittest.TestCase):
         self.assertIsNotNone(broker.publishChannel)
 
 
+def make_broker(message_brokers, body=None):
+    broker = message_brokers.RabbitMQ(
+        queue_name='source', target_queue_name='target', exchange='',
+        host='rabbitmq:5672', username='user', password='pass')
+    broker.readChannel.body = body
+    return broker
+
+
+class RabbitMQAcknowledgementTest(unittest.TestCase):
+    def test_message_is_acknowledged_only_after_ack_message(self):
+        message_brokers = import_broker_module()
+        broker = make_broker(message_brokers, b'{"payload": {"key": "video"}}')
+        channel = broker.readChannel
+
+        self.assertEqual(broker.receive_message(), {'payload': {'key': 'video'}})
+        self.assertFalse(channel.get_calls[0]['auto_ack'])
+        self.assertEqual(channel.acked, [])
+
+        broker.ack_message()
+        self.assertEqual(channel.acked, [1])
+        self.assertIsNone(broker.pending_delivery)
+
+    def test_requeue_message_returns_it_to_the_queue(self):
+        message_brokers = import_broker_module()
+        broker = make_broker(message_brokers, b'{"payload": {}}')
+        channel = broker.readChannel
+
+        broker.receive_message()
+        broker.requeue_message()
+
+        self.assertEqual(channel.nacked, [(1, True)])
+        self.assertEqual(channel.acked, [])
+
+    def test_settling_skips_a_delivery_tag_from_a_replaced_channel(self):
+        message_brokers = import_broker_module()
+        broker = make_broker(message_brokers, b'{"payload": {}}')
+        old_channel = broker.readChannel
+        broker.receive_message()
+        broker.readChannel = FakeChannel()
+
+        with mock.patch('builtins.print'):
+            broker.ack_message()
+
+        self.assertEqual(old_channel.acked, [])
+        self.assertEqual(broker.readChannel.acked, [])
+        self.assertIsNone(broker.pending_delivery)
+
+    def test_invalid_json_is_dropped_instead_of_requeued(self):
+        message_brokers = import_broker_module()
+        broker = make_broker(message_brokers, b'not json')
+        channel = broker.readChannel
+
+        with mock.patch('builtins.print'):
+            self.assertEqual(broker.receive_message(), [])
+
+        self.assertEqual(channel.acked, [1])
+        self.assertEqual(channel.nacked, [])
+
+    def test_unsettled_message_is_requeued_before_the_next_receive(self):
+        message_brokers = import_broker_module()
+        broker = make_broker(message_brokers, b'{"payload": {}}')
+        channel = broker.readChannel
+
+        broker.receive_message()
+        with mock.patch('builtins.print'):
+            broker.receive_message()
+
+        self.assertEqual(channel.nacked, [(1, True)])
+        self.assertEqual(broker.pending_delivery, (channel, 2))
+
+
 class FakeFrame:
     def copy(self):
         return self
@@ -226,6 +309,14 @@ class FakeRabbitMQ:
     def __init__(self):
         self.process_data_events_calls = 0
         self.sent = []
+        self.acked = 0
+        self.requeued = 0
+
+    def ack_message(self):
+        self.acked += 1
+
+    def requeue_message(self):
+        self.requeued += 1
 
     def process_data_events(self):
         self.process_data_events_calls += 1
@@ -735,12 +826,40 @@ class MainLoopHardeningTest(unittest.TestCase):
         process_message = mock.Mock(side_effect=[RuntimeError('boom'), KeyboardInterrupt])
 
         with mock.patch.object(classifier, 'load_model', return_value=FakeModel()), \
-                mock.patch.object(classifier, 'process_message', process_message):
+                mock.patch.object(classifier, 'process_message', process_message), \
+                mock.patch.object(classifier.time, 'sleep') as sleep_mock:
             with self.assertRaises(KeyboardInterrupt):
                 classifier.main()
 
         self.assertEqual(process_message.call_count, 2)
         self.assertGreaterEqual(fake_rabbitmq.process_data_events_calls, 3)
+        # The failed message goes back to the queue, then the worker backs off.
+        self.assertEqual(fake_rabbitmq.requeued, 1)
+        self.assertEqual(fake_rabbitmq.acked, 0)
+        self.assertEqual(sleep_mock.call_count, 2)
+
+    def test_main_acknowledges_processed_and_unprocessable_messages(self):
+        capture = FakeVideoCapture(fps=30, frame_count=1)
+        classifier, _ = import_classifier_with_fakes(capture)
+        fake_rabbitmq = FakeRabbitMQ()
+
+        classifier.VariableClass = FakeVar
+        classifier.RabbitMQ = lambda **kwargs: fake_rabbitmq
+        classifier.KerberosVault = lambda **kwargs: FakeVault()
+
+        process_message = mock.Mock(side_effect=[True, False, KeyboardInterrupt])
+
+        with mock.patch.object(classifier, 'load_model', return_value=FakeModel()), \
+                mock.patch.object(classifier, 'process_message', process_message):
+            with self.assertRaises(KeyboardInterrupt):
+                classifier.main()
+
+        self.assertEqual(fake_rabbitmq.acked, 2)
+        self.assertEqual(fake_rabbitmq.requeued, 0)
+
+    def test_failure_backoff_grows_and_is_capped(self):
+        classifier, _ = import_classifier_with_fakes(FakeVideoCapture(fps=30, frame_count=1))
+        self.assertEqual([classifier.failure_backoff(n) for n in (1, 2, 3, 6, 20)], [2, 4, 8, 60, 60])
 
 
 if __name__ == '__main__':
