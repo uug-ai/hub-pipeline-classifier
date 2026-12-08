@@ -55,6 +55,36 @@ class TritonDetectionPredictorTest(unittest.TestCase):
         self.assertEqual(results, ['raw'])
         postprocess.assert_called_once_with(predictions, self.image, self.orig_images)
 
+    def test_detects_uint8_input_from_triton_model_config(self):
+        for formats, expected in ((['TYPE_UINT8'], True), (['TYPE_FP32'], False), ([], False)):
+            with self.subTest(formats=formats):
+                predictor = object.__new__(TritonDetectionPredictor)
+                predictor.model = types.SimpleNamespace(triton=True, model=types.SimpleNamespace(
+                    triton_client=mock.Mock(), input_formats=formats))
+                with mock.patch.object(DetectionPredictor, 'setup_model'):
+                    predictor.setup_model('http://triton:8000/yolo26_u8', verbose=False)
+                self.assertIs(predictor.uint8_input, expected)
+
+    def test_uint8_input_preprocessing_keeps_exact_pixel_values(self):
+        bgr = np.random.default_rng(0).integers(0, 256, size=(6, 8, 3), dtype=np.uint8)
+        self.predictor.uint8_input = True
+        self.predictor.device = torch.device('cpu')
+        self.predictor.pre_transform = lambda images: images
+
+        tensor = self.predictor.preprocess([bgr])
+
+        self.assertEqual(tensor.dtype, torch.float32)
+        self.assertEqual(tuple(tensor.shape), (1, 3, 6, 8))
+        # Ultralytics' Triton client casts this array to the model's UINT8 input.
+        sent = tensor.numpy().astype(np.uint8)
+        np.testing.assert_array_equal(sent, bgr[..., ::-1].transpose(2, 0, 1)[None])
+
+    def test_fp32_models_keep_standard_preprocessing(self):
+        self.predictor.uint8_input = False
+        with mock.patch.object(DetectionPredictor, 'preprocess', return_value='scaled') as preprocess:
+            self.assertEqual(self.predictor.preprocess(['frame']), 'scaled')
+        preprocess.assert_called_once_with(['frame'])
+
 
 if __name__ == '__main__':
     unittest.main()
