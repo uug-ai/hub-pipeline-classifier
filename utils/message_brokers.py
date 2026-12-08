@@ -86,6 +86,9 @@ class RabbitMQ(MessageBroker):
         self.connection = None
         self.readChannel = None
         self.publishChannel = None
+        # The message being processed: (channel it arrived on, delivery tag).
+        # It stays unacknowledged until ack_message() or requeue_message().
+        self.pending_delivery = None
 
         # Establish connection to RabbitMQ
         self.connect()
@@ -179,13 +182,19 @@ class RabbitMQ(MessageBroker):
 
         """
 
+        if self.pending_delivery is not None:
+            print("Previous message was not settled; returning it to the queue")
+            self.requeue_message()
+
         try:
             self.ensure_connection()
             self.connection.process_data_events(time_limit=0)
 
-            # Fetch a message from the queue
+            # Fetch a message from the queue. It is acknowledged only after it
+            # was processed (ack_message), so a worker failure or crash puts
+            # it back in the queue instead of losing it.
             method_frame, header_frame, body = self.readChannel.basic_get(
-                self.queue_name, auto_ack=True)
+                self.queue_name, auto_ack=False)
 
         except (pika.exceptions.AMQPHeartbeatTimeout,
                 pika.exceptions.AMQPConnectionError,
@@ -194,7 +203,7 @@ class RabbitMQ(MessageBroker):
             print("Connection lost, reconnecting to RabbitMQ")
             self.connect()
             method_frame, header_frame, body = self.readChannel.basic_get(
-                self.queue_name, auto_ack=True)
+                self.queue_name, auto_ack=False)
 
         # If no message available, sleep and return empty list
         if body is None:
@@ -203,8 +212,59 @@ class RabbitMQ(MessageBroker):
             self.process_data_events()
             return []
 
-        # Otherwise, return the received message
-        return json.loads(body)
+        self.pending_delivery = (self.readChannel, method_frame.delivery_tag)
+        try:
+            return json.loads(body)
+        except ValueError as exc:
+            # Unreadable on every delivery: drop it rather than requeue it.
+            print(f"Dropping a message that is not valid JSON: {exc}")
+            self.ack_message()
+            return []
+
+    def ack_message(self) -> None:
+        """ Acknowledges the message from the last receive_message().
+
+        Call this once the message was handled, successfully or with a
+        permanent failure that a retry would not fix.
+
+        """
+        self._settle(requeue=False)
+
+    def requeue_message(self) -> None:
+        """ Returns the message from the last receive_message() to the queue.
+
+        Call this when processing failed for a reason that may pass, such as
+        Triton or Kerberos Vault being unreachable. The queue is a quorum
+        queue, so RabbitMQ counts redeliveries and drops a message after its
+        delivery limit (20 by default since RabbitMQ 4.0).
+
+        """
+        self._settle(requeue=True)
+
+    def _settle(self, requeue: bool) -> None:
+        pending, self.pending_delivery = self.pending_delivery, None
+        if pending is None:
+            return
+        channel, delivery_tag = pending
+        if (channel is not self.readChannel or channel.is_closed
+                or self.connection is None or not self.connection.is_open):
+            # A delivery tag is only valid on its own channel, and using it on
+            # another one closes that channel. RabbitMQ already returned the
+            # message to the queue when the old channel closed.
+            print("Channel changed since the message was received; RabbitMQ requeued it already")
+            return
+        try:
+            if requeue:
+                channel.basic_nack(delivery_tag=delivery_tag, requeue=True)
+            else:
+                channel.basic_ack(delivery_tag=delivery_tag)
+            self.connection.process_data_events(time_limit=0)
+        except (pika.exceptions.AMQPError,
+                pika.exceptions.ChannelClosed,
+                pika.exceptions.ConnectionClosed) as exc:
+            # The channel is gone, so RabbitMQ requeues the message itself.
+            print(f"Could not {'requeue' if requeue else 'acknowledge'} the message ({exc}); "
+                  "RabbitMQ requeues it when the channel closes")
 
     def send_message(self, message: str):
         """ Sends a message to the RabbitMQ queue.

@@ -148,7 +148,13 @@ rabbitmq = RabbitMQ(
 
 # Receive a message from the queue
 message = rabbitmq.receive_message()
+
+# Settle it once handled
+rabbitmq.ack_message()        # processed, or cannot be processed at all
+rabbitmq.requeue_message()    # failed for a reason that may pass
 ```
+
+Messages are acknowledged **after** processing, not on receipt. A worker acknowledges a message once it was classified, or when it cannot be processed at all (media missing in Kerberos Vault, unreadable video). When processing raises an error, for example because Triton or Kerberos Vault is unreachable, the worker returns the message to the queue and waits 2, 4, 8, 16, 32 and then 60 seconds after consecutive failures, so an outage does not drain the queue. A worker crash or a dropped connection also returns the message, because RabbitMQ requeues unacknowledged messages when their channel closes. The source queue is a quorum queue, so RabbitMQ counts redeliveries and drops a message that keeps failing after its delivery limit (20 by default since RabbitMQ 4.0).
 
 ### Kerberos Vault Integration
 

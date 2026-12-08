@@ -499,6 +499,22 @@ def ensure_model_loaded(var, rabbitmq, model):
         return None
 
 
+# Backoff after a failed message, so a worker does not burn through the queue
+# (and the messages' delivery limit) while Triton or Kerberos Vault is down.
+FAILURE_BACKOFF_SECONDS = (2, 4, 8, 16, 32, 60)
+
+
+def failure_backoff(consecutive_failures):
+    index = min(consecutive_failures, len(FAILURE_BACKOFF_SECONDS)) - 1
+    return FAILURE_BACKOFF_SECONDS[max(index, 0)]
+
+
+def wait_servicing_heartbeats(rabbitmq, seconds):
+    for _ in range(seconds):
+        time.sleep(1)
+        rabbitmq.process_data_events()
+
+
 def main():
     var = VariableClass()
     configure_cpu_threads(var)
@@ -522,6 +538,7 @@ def main():
         storage_secret_key=var.STORAGE_SECRET_KEY)
 
     model = None
+    consecutive_failures = 0
 
     while True:
         rabbitmq.process_data_events()
@@ -542,11 +559,24 @@ def main():
         if var.LOGGING:
             print('Received message from RabbitMQ')
         try:
+            # True on success; False when the message cannot be processed at
+            # all (media missing, unreadable video), which a retry won't fix.
             process_message(var, model, rabbitmq, kerberos_vault, message)
         except Exception as exc:
+            # Probably transient (Triton or Kerberos Vault unreachable): put
+            # the message back instead of losing it, then back off.
+            consecutive_failures += 1
+            backoff = failure_backoff(consecutive_failures)
             if var.LOGGING:
                 print(f'Error processing message: {exc}')
-            rabbitmq.process_data_events()
+                print(f'Returned the message to the queue; waiting {backoff}s '
+                      f'({consecutive_failures} failure(s) in a row)')
+            rabbitmq.requeue_message()
+            wait_servicing_heartbeats(rabbitmq, backoff)
+            continue
+
+        rabbitmq.ack_message()
+        consecutive_failures = 0
 
 
 if __name__ == '__main__':
