@@ -478,6 +478,26 @@ class ClassifierCleanupTest(unittest.TestCase):
         self.assertIn('0.03s for detector client calls', messages)
         self.assertIn('0.02s for 1 ReID HTTP requests', messages)
 
+    def test_verbose_timing_breaks_down_detector_tracking_and_decoding(self):
+        classifier, _ = import_classifier_with_fakes(FakeVideoCapture(fps=30, frame_count=1))
+        var = FakeVar()
+        var.TIME_VERBOSE = True
+        var.INFERENCE_BACKEND = 'triton'
+        model = FakeModel()
+        speed = {'preprocess': 20.0, 'inference': 40.0, 'postprocess': 30.0}
+        with mock.patch.object(model, 'track', return_value=[types.SimpleNamespace(
+                    boxes=[], masks=None, names={}, speed=speed)]), \
+                mock.patch.object(classifier.os.path, 'getsize', return_value=0), \
+                mock.patch('builtins.print') as output:
+            self.assertTrue(classifier.process_message(var, model, FakeRabbitMQ(), FakeVault(), {}))
+        messages = '\n'.join(str(call.args[0]) for call in output.call_args_list)
+        self.assertIn('0.02s for detector preprocessing (resize + tensor, 20 ms/frame)', messages)
+        self.assertIn('0.04s for detector client calls (transfer + server, not GPU-only, 40 ms/frame)', messages)
+        self.assertIn('0.03s for detector postprocessing (NMS + box scaling, 30 ms/frame)', messages)
+        self.assertIn('for tracking and framework overhead (tracker update incl. ReID,', messages)
+        self.assertIn('for video decoding (reading and skipping frames,', messages)
+        self.assertIn('for other processing', messages)
+
     def test_triton_reid_route_preserves_detector_options_and_handles_failure(self):
         for should_fail in (False, True):
             with self.subTest(should_fail=should_fail):

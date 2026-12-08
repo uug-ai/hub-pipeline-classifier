@@ -189,7 +189,10 @@ def _process_video_message(var, model, rabbitmq, kerberos_vault, message, tracke
             start_time = time.time()
             total_time_preprocessing = 0
             total_time_class_prediction = 0
+            total_time_detector_preprocess = 0
             total_time_detector_request = 0
+            total_time_detector_postprocess = 0
+            total_time_decoding = 0
             total_time_color_prediction = 0
             total_time_processing = 0
             total_time_postprocessing = 0
@@ -235,9 +238,13 @@ def _process_video_message(var, model, rabbitmq, kerberos_vault, message, tracke
         if var.TIME_VERBOSE:
             total_time_preprocessing += time.time() - start_time_preprocessing
             start_time_processing = time.time()
+            # Time spent waiting on the reader (decoding and skipping frames).
+            start_time_decoding = time.time()
 
         predicted_frames = 0
         for frame_number, frame in video_reader:
+            if var.TIME_VERBOSE:
+                total_time_decoding += time.time() - start_time_decoding
             if var.CREATE_BBOX_FRAME and frame_number == 0:
                 bbox_frame = frame.copy()
 
@@ -270,7 +277,12 @@ def _process_video_message(var, model, rabbitmq, kerberos_vault, message, tracke
             if var.TIME_VERBOSE:
                 total_time_class_prediction += time.time() - start_time_class_prediction
                 if results:
-                    total_time_detector_request += ((getattr(results[0], 'speed', None) or {}).get('inference') or 0) / 1000
+                    # Ultralytics times preprocess, inference and postprocess
+                    # (NMS); the tracker runs afterwards, outside these timers.
+                    speed = getattr(results[0], 'speed', None) or {}
+                    total_time_detector_preprocess += (speed.get('preprocess') or 0) / 1000
+                    total_time_detector_request += (speed.get('inference') or 0) / 1000
+                    total_time_detector_postprocess += (speed.get('postprocess') or 0) / 1000
 
             if results is not None:
                 for box, mask in zip(results[0].boxes, results[0].masks or [None] * len(results[0].boxes)):
@@ -355,8 +367,12 @@ def _process_video_message(var, model, rabbitmq, kerberos_vault, message, tracke
                 video_out.write(annotated_frame) if var.SAVE_VIDEO else None
 
             predicted_frames += 1
+            if var.TIME_VERBOSE:
+                start_time_decoding = time.time()
 
         if var.TIME_VERBOSE:
+            # Reading past the last sampled frame until the stream ends.
+            total_time_decoding += time.time() - start_time_decoding
             total_time_processing += time.time() - start_time_processing
             start_time_postprocessing = time.time()
 
@@ -414,20 +430,38 @@ def _process_video_message(var, model, rabbitmq, kerberos_vault, message, tracke
                 f'\t\t - {round(total_time_preprocessing, 2)}s for preprocessing and initialisation')
             print(
                 f'\t\t - {round(total_time_processing, 2)}s for processing of which:')
+            def per_frame(seconds):
+                return f'{seconds * 1000 / predicted_frames:.0f} ms/frame' if predicted_frames else 'n/a'
+
+            total_time_tracking = max(0.0, total_time_class_prediction - total_time_detector_preprocess
+                                      - total_time_detector_request - total_time_detector_postprocess)
             print(
                 f'\t\t\t - {round(total_time_class_prediction, 2)}s for detection + ReID + tracking (including network)')
+            print(f'\t\t\t   - {round(total_time_detector_preprocess, 2)}s for detector preprocessing '
+                  f'(resize + tensor, {per_frame(total_time_detector_preprocess)})')
             if var.INFERENCE_BACKEND == 'triton':
-                print(f'\t\t\t   - {round(total_time_detector_request, 2)}s for detector client calls (transfer + server, not GPU-only)')
+                print(f'\t\t\t   - {round(total_time_detector_request, 2)}s for detector client calls (transfer + server, not GPU-only, '
+                      f'{per_frame(total_time_detector_request)})')
+            else:
+                print(f'\t\t\t   - {round(total_time_detector_request, 2)}s for detector inference '
+                      f'({per_frame(total_time_detector_request)})')
+            print(f'\t\t\t   - {round(total_time_detector_postprocess, 2)}s for detector postprocessing '
+                  f'(NMS + box scaling, {per_frame(total_time_detector_postprocess)})')
+            print(f'\t\t\t   - {round(total_time_tracking, 2)}s for tracking and framework overhead '
+                  f'(tracker update incl. ReID, {per_frame(total_time_tracking)})')
             if var.TRACKER_REID_ENABLED and var.TRACKER_REID_BACKEND == 'triton':
                 predictor = getattr(model, 'predictor', None)
                 for tracker in getattr(predictor, 'trackers', []):
                     encoder = getattr(tracker, 'encoder', None)
                     if encoder is not None:
-                        print(f'\t\t\t   - {encoder.request_seconds:.2f}s for {encoder.request_count} ReID HTTP requests (included above)')
+                        print(f'\t\t\t     - {encoder.request_seconds:.2f}s for {encoder.request_count} ReID HTTP requests (included above)')
+            print(
+                f'\t\t\t - {round(total_time_decoding, 2)}s for video decoding (reading and skipping frames, '
+                f'{per_frame(total_time_decoding)})')
             print(
                 f'\t\t\t - {round(total_time_color_prediction, 2)}s for color prediction')
             print(
-                f'\t\t\t - {round(total_time_processing - total_time_class_prediction - total_time_color_prediction, 2)}s for other processing')
+                f'\t\t\t - {round(total_time_processing - total_time_class_prediction - total_time_decoding - total_time_color_prediction, 2)}s for other processing')
             print(
                 f'\t\t - {round(total_time_postprocessing, 2)}s for postprocessing')
             duration_seconds = video_reader.frame_count / fps if fps else 0
