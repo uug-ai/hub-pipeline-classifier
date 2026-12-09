@@ -525,6 +525,12 @@ The `TIME_VERBOSE` environment variable includes extra time-related verbosity op
 
 ## License
 
+This project is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only).
+
+It uses [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) (`ultralytics` package, YOLOv8/YOLO26 weights), which Ultralytics distributes under AGPL-3.0; this worker is therefore distributed under the same license. If you modify this worker and let users interact with it over a network, AGPL-3.0 section 13 requires you to offer them the corresponding source of your modified version.
+
+Every released image (`ghcr.io/uug-ai/hub-pipeline-classifier:<tag>`) is built from the matching public git tag in this repository.
+
 ## Contributors
 
 This project exists thanks to all the people who contribute.
