@@ -1,3 +1,4 @@
+import io
 import unittest
 from unittest import mock
 
@@ -46,6 +47,18 @@ class WorkerLauncherTest(unittest.TestCase):
             'object_classification_yolov8.py',
         ])
         self.assertTrue(all(worker.terminated for worker in workers[1:]))
+
+    def test_main_prints_license_and_source_on_start(self):
+        stderr = io.StringIO()
+
+        with mock.patch.object(worker_launcher, 'worker_count', return_value=1), \
+                mock.patch.object(worker_launcher.subprocess, 'Popen', return_value=FakeWorker(return_code=0)), \
+                mock.patch.object(worker_launcher.signal, 'signal'), \
+                mock.patch.object(worker_launcher.sys, 'stderr', stderr):
+            worker_launcher.main()
+
+        self.assertIn('AGPL-3.0-only', stderr.getvalue())
+        self.assertIn('https://github.com/uug-ai/hub-pipeline-classifier', stderr.getvalue())
 
 
 if __name__ == '__main__':

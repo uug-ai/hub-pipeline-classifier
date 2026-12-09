@@ -6,6 +6,7 @@ on:
 permissions:
   contents: read
   packages: write
+  id-token: write # keyless cosign signing of the release manifest
 
 jobs:
   release:
@@ -14,6 +15,7 @@ jobs:
       organization: uug-ai
       project: ${{ github.event.repository.name }}
       tag: ${{ github.event.release.tag_name }}
+      sign: true
       docker_context: "."
       runner_matrix: >-
         [
