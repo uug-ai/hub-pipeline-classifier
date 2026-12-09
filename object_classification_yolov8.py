@@ -165,6 +165,36 @@ def reset_tracking_state(var, model):
         print('Reset YOLO tracker state for new message')
 
 
+# Service RabbitMQ heartbeats at least this often while a recording is being
+# processed. The connection negotiates a 120 s heartbeat, so 10 s leaves ample
+# margin even when a single frame is slow.
+HEARTBEAT_INTERVAL_SECONDS = 10
+
+
+class HeartbeatPacer:
+    """Keep the RabbitMQ connection alive during long-running work.
+
+    pika's BlockingConnection only sends heartbeats from process_data_events.
+    Without it, processing a long recording lets the broker close the
+    connection on a heartbeat timeout; the unacknowledged message is then
+    requeued and processed again (issue #6). Calling the pacer once per frame
+    services the connection at most every `interval` seconds, so it costs
+    nothing on short clips.
+    """
+
+    def __init__(self, rabbitmq, interval=None, clock=time.monotonic):
+        self.rabbitmq = rabbitmq
+        self.interval = HEARTBEAT_INTERVAL_SECONDS if interval is None else interval
+        self.clock = clock
+        self.last = clock()
+
+    def __call__(self):
+        now = self.clock()
+        if now - self.last >= self.interval:
+            self.rabbitmq.process_data_events()
+            self.last = now
+
+
 def process_message(var, model, rabbitmq, kerberos_vault, message):
     with tracking_config(var) as tracker_path:
         return _process_video_message(var, model, rabbitmq, kerberos_vault, message, tracker_path)
@@ -242,7 +272,9 @@ def _process_video_message(var, model, rabbitmq, kerberos_vault, message, tracke
             start_time_decoding = time.time()
 
         predicted_frames = 0
+        heartbeat = HeartbeatPacer(rabbitmq)
         for frame_number, frame in video_reader:
+            heartbeat()
             if var.TIME_VERBOSE:
                 total_time_decoding += time.time() - start_time_decoding
             if var.CREATE_BBOX_FRAME and frame_number == 0:
