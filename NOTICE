@@ -1,0 +1,22 @@
+hub-pipeline-classifier
+Copyright (c) 2026 Augment Vision
+Licensed under the GNU Affero General Public License v3.0 only (see LICENSE).
+Source: https://github.com/uug-ai/hub-pipeline-classifier
+
+This work uses the following third-party components:
+
+Ultralytics YOLO
+  Copyright (c) Ultralytics Inc.
+  License: AGPL-3.0
+  Source: https://github.com/ultralytics/ultralytics
+  Used as the `ultralytics` Python package (version pinned in
+  requirements.txt). The container image also contains the matching
+  Ultralytics source at /usr/src/ultralytics.
+
+YOLO model weights (yolov8*, yolo11*, yolo26*)
+  Copyright (c) Ultralytics Inc.
+  License: AGPL-3.0
+  Source: https://github.com/ultralytics/assets
+
+Other Python dependencies (requirements.txt) and the Debian packages in the
+container image are distributed under their own licenses.

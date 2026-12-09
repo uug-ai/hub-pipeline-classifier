@@ -547,6 +547,16 @@ cosign verify \
   ghcr.io/uug-ai/hub-pipeline-classifier@sha256:<digest>
 ```
 
+Corresponding source: image `<tag>` is built from git tag `<tag>` in this repository, and the signature certificate records the exact source commit. The image also contains the Ultralytics source it uses (`/usr/src/ultralytics`); the YOLO weights come from [ultralytics/assets](https://github.com/ultralytics/assets). Third-party notices are in [NOTICE](NOTICE). The worker prints its license and source location when it starts.
+
+### Earlier releases
+
+All earlier tags of this repository and all images published before this license file was added are also licensed under AGPL-3.0-only.
+
+### No warranty, not part of the Kerberos Hub product license
+
+This worker is provided under the AGPL-3.0, "as is" and without warranty (AGPL-3.0 sections 15 and 16). It is not part of the commercially licensed Kerberos Hub product, and that product's license does not cover it. Support, warranties or other commitments for this worker only apply when agreed separately in writing.
+
 Ultralytics also offers an [Enterprise License](https://www.ultralytics.com/license) for use outside the AGPL-3.0.
 
 ## Contributors

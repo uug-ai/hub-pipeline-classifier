@@ -4,6 +4,12 @@ import subprocess
 import sys
 import time
 
+LICENSE_NOTICE = (
+    'hub-pipeline-classifier is licensed under AGPL-3.0-only and uses '
+    'Ultralytics YOLO (AGPL-3.0). Source: '
+    'https://github.com/uug-ai/hub-pipeline-classifier (see LICENSE and NOTICE).'
+)
+
 
 def worker_count():
     count = int(os.getenv('WORKER_PROCESSES', '1'))
@@ -28,6 +34,7 @@ def stop_workers(workers):
 
 
 def main():
+    print(LICENSE_NOTICE, file=sys.stderr, flush=True)
     workers = []
     stopping = False
 
