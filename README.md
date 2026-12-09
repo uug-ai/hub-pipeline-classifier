@@ -529,7 +529,25 @@ This project is licensed under the [GNU Affero General Public License v3.0](LICE
 
 It uses [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) (`ultralytics` package, YOLOv8/YOLO26 weights), which Ultralytics distributes under AGPL-3.0; this worker is therefore distributed under the same license. If you modify this worker and let users interact with it over a network, AGPL-3.0 section 13 requires you to offer them the corresponding source of your modified version.
 
-Every released image (`ghcr.io/uug-ai/hub-pipeline-classifier:<tag>`) is built from the matching public git tag in this repository.
+### A standalone, optional service
+
+This worker is a standalone, optional add-on to Kerberos Hub. It runs as its own process and only exchanges messages with the rest of the platform over RabbitMQ (and fetches media over HTTP). No other Kerberos Hub component contains or imports Ultralytics code or YOLO weights; Ultralytics is only present if you deploy this worker (and the YOLO models of the [`triton`](https://github.com/uug-ai/triton) bundle it can use for remote inference). The AGPL-3.0 applies to this worker, not to the services it communicates with.
+
+### Running the public image
+
+Released images are public at `ghcr.io/uug-ai/hub-pipeline-classifier:<tag>`, and each one is built from the matching public git tag in this repository. Running an unmodified image means running exactly that published AGPL-3.0 source. Configuring it through environment variables is not a modification. If you change the code or build a derived image, the AGPL-3.0 obligations apply to your version.
+
+Release images are signed with [Sigstore cosign](https://docs.sigstore.dev/) by this repository's release workflow. Pin the image by digest and verify the signature to show that you run the unmodified published build:
+
+```bash
+cosign verify \
+  --certificate-identity-regexp '^https://github\.com/uug-ai/workflows/\.github/workflows/release-create\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-repository uug-ai/hub-pipeline-classifier \
+  ghcr.io/uug-ai/hub-pipeline-classifier@sha256:<digest>
+```
+
+Ultralytics also offers an [Enterprise License](https://www.ultralytics.com/license) for use outside the AGPL-3.0.
 
 ## Contributors
 
