@@ -790,6 +790,43 @@ class ClassifierCleanupTest(unittest.TestCase):
         self.assertEqual(model.predictor.vid_path, [None])
 
 
+class HeartbeatDuringProcessingTest(unittest.TestCase):
+    def test_pacer_services_heartbeats_at_most_once_per_interval(self):
+        classifier, _ = import_classifier_with_fakes(FakeVideoCapture(fps=30, frame_count=1))
+        rabbitmq = FakeRabbitMQ()
+        now = [100.0]
+        pacer = classifier.HeartbeatPacer(rabbitmq, interval=10, clock=lambda: now[0])
+
+        for timestamp in (101.0, 109.9, 110.0, 115.0, 121.0):
+            now[0] = timestamp
+            pacer()
+
+        # Serviced at 110.0 and 121.0 only.
+        self.assertEqual(rabbitmq.process_data_events_calls, 2)
+
+    def _heartbeats_for_long_recording(self, interval):
+        capture = FakeVideoCapture(fps=30, frame_count=60)
+        classifier, _ = import_classifier_with_fakes(capture)
+        classifier.HEARTBEAT_INTERVAL_SECONDS = interval
+        var = FakeVar()
+        var.MAX_NUMBER_OF_PREDICTIONS = 5
+        rabbitmq = FakeRabbitMQ()
+
+        processed = classifier.process_message(
+            var, FakeModel(), rabbitmq, FakeVault(), {'payload': {'key': 'video'}, 'source': 'vault'}
+        )
+
+        self.assertTrue(processed)
+        return rabbitmq.process_data_events_calls
+
+    def test_long_recording_services_heartbeats_while_classifying_frames(self):
+        outside_frame_loop = self._heartbeats_for_long_recording(interval=10 ** 9)
+        every_frame = self._heartbeats_for_long_recording(interval=0)
+
+        # One extra heartbeat per classified frame once the interval has passed.
+        self.assertEqual(every_frame - outside_frame_loop, 5)
+
+
 class MainLoopHardeningTest(unittest.TestCase):
     def test_main_retries_model_load_without_exiting_worker(self):
         capture = FakeVideoCapture(fps=30, frame_count=1)
