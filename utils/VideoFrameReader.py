@@ -11,6 +11,26 @@ class VideoReaderError(RuntimeError):
     pass
 
 
+def extra_last_frame(frame_count, frame_skip_factor, max_predictions):
+    """Return the video's last frame when the sampling would skip it, else None.
+
+    Frames are sampled every `frame_skip_factor` frames, so the frames after the
+    last sample get no detections. Analysing the last frame as well gives the
+    tracks a box at the end of the video. It is only added when the sampling
+    reaches the end of the video: if MAX_NUMBER_OF_PREDICTIONS stops it earlier,
+    the gap to the last frame would be too long to track or interpolate across.
+    """
+    if frame_count < 2 or frame_skip_factor <= 1:
+        return None
+    last_frame = frame_count - 1
+    if last_frame % frame_skip_factor == 0:
+        return None
+    sampled_frames = last_frame // frame_skip_factor + 1
+    if sampled_frames > max_predictions:
+        return None
+    return last_frame
+
+
 class OpenCVSampledReader:
     backend = 'opencv'
 
@@ -30,9 +50,17 @@ class OpenCVSampledReader:
             raise VideoReaderError('Video FPS is lower than CLASSIFICATION_FPS')
 
     def __iter__(self):
+        last_frame = extra_last_frame(self.frame_count, self.frame_skip_factor, self.max_predictions)
+        last_sample = None if last_frame is None else last_frame - last_frame % self.frame_skip_factor
+        # The newest frame after the last sample. It is kept rather than looked
+        # up by number, so the reader still ends on a decoded frame when the
+        # container's frame count is a little higher than the real one.
+        held = None
         frame_number = 0
         predicted_frames = 0
-        while predicted_frames < self.max_predictions and frame_number < self.frame_count:
+        while frame_number < self.frame_count:
+            if predicted_frames >= self.max_predictions and last_frame is None:
+                break
             if not self.capture.grab():
                 break
 
@@ -42,7 +70,14 @@ class OpenCVSampledReader:
                     break
                 yield frame_number, frame
                 predicted_frames += 1
+            elif last_sample is not None and frame_number > last_sample:
+                success, frame = self.capture.retrieve()
+                if success:
+                    held = (frame_number, frame)
             frame_number += 1
+
+        if held is not None:
+            yield held
 
     def close(self):
         if self.capture is not None:
@@ -66,6 +101,7 @@ class FFmpegNvdecSampledReader:
         self.frame_skip_factor = int(self.fps / classification_fps) if classification_fps else 0
         if self.frame_skip_factor <= 0:
             raise VideoReaderError('Video FPS is lower than CLASSIFICATION_FPS')
+        self.last_frame = extra_last_frame(self.frame_count, self.frame_skip_factor, self.max_predictions)
 
         self._verify_nvdec()
         self.process = None
@@ -112,7 +148,12 @@ class FFmpegNvdecSampledReader:
             raise VideoReaderError(f'NVDEC probe failed: {exc}') from exc
 
     def _command(self):
-        select_filter = f'select=not(mod(n\\,{self.frame_skip_factor})),hwdownload,format=nv12,format=bgr24'
+        select = f'not(mod(n\\,{self.frame_skip_factor}))'
+        max_frames = self.max_predictions
+        if self.last_frame is not None:
+            select += f'+eq(n\\,{self.last_frame})'
+            max_frames += 1
+        select_filter = f'select={select},hwdownload,format=nv12,format=bgr24'
         return [
             self.ffmpeg_path,
             '-v', 'error',
@@ -124,7 +165,7 @@ class FFmpegNvdecSampledReader:
             '-sn',
             '-vf', select_filter,
             '-fps_mode', 'passthrough',
-            '-frames:v', str(self.max_predictions),
+            '-frames:v', str(max_frames),
             '-f', 'rawvideo',
             '-pix_fmt', 'bgr24',
             'pipe:1',
@@ -139,8 +180,9 @@ class FFmpegNvdecSampledReader:
         )
         frame_size = self.width * self.height * 3
         predicted_frames = 0
+        max_frames = self.max_predictions + (0 if self.last_frame is None else 1)
 
-        while predicted_frames < self.max_predictions:
+        while predicted_frames < max_frames:
             frame_bytes = self._read_exact(frame_size)
             if not frame_bytes:
                 break
@@ -148,13 +190,25 @@ class FFmpegNvdecSampledReader:
                 raise VideoReaderError('FFmpeg returned an incomplete video frame')
 
             frame = np.frombuffer(frame_bytes, dtype=np.uint8).reshape(self.height, self.width, 3)
-            yield predicted_frames * self.frame_skip_factor, frame
+            yield self._frame_number(predicted_frames), frame
             predicted_frames += 1
 
         return_code = self.process.wait()
         if return_code != 0:
             error = self.process.stderr.read().decode(errors='replace').strip()
             raise VideoReaderError(f'FFmpeg NVDEC failed: {error or return_code}')
+
+    def _frame_number(self, index):
+        """Map the index of a frame FFmpeg returned to its frame number in the video."""
+        if self.last_frame is None:
+            return index * self.frame_skip_factor
+        samples_before_last = self.last_frame // self.frame_skip_factor + 1
+        if index < samples_before_last:
+            return index * self.frame_skip_factor
+        if index == samples_before_last:
+            return self.last_frame
+        # ffprobe's frame count was low, so samples follow the extra frame.
+        return (index - 1) * self.frame_skip_factor
 
     def _read_exact(self, size):
         chunks = []

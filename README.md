@@ -186,6 +186,8 @@ The primary focus of this repository is object classification, achieved using YO
 
 `MAX_NUMBER_OF_PREDICTIONS`: This feature allows you to set a limit on the number of predictions performed, enabling you to shorten a video if desired. If no limit is needed, set this parameter to a high value.
 
+When the video's last frame falls between two sampled frames, it is classified as well, so tracks still present at the end of the video get a box on the final frame. This extra frame is only added when the sampled frames reach the end of the video within `MAX_NUMBER_OF_PREDICTIONS`; it may exceed that limit by one.
+
 #### Application-based .env Variables
 
 `MIN_DISTANCE`: This parameter defines the minimum distance an object must travel before it is considered 'dynamic.' The distance is calculated as the sum of the distances between centroids for each classified frame. Note that this distance can be affected by shifting bounding boxes, especially for objects that are difficult to detect.

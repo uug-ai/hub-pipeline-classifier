@@ -697,7 +697,9 @@ class ClassifierCleanupTest(unittest.TestCase):
         self.assertNotIn('predictor', model.track_calls[0])
 
     def test_skipped_frames_are_not_retrieved(self):
-        capture = FakeVideoCapture(fps=30, frame_count=20)
+        # Two samples (frames 0 and 10) stop before the end of the 30 frames,
+        # so the last frame is not added and nothing after frame 10 is read.
+        capture = FakeVideoCapture(fps=30, frame_count=30)
         classifier, _ = import_classifier_with_fakes(capture)
         var = FakeVar()
         var.MAX_NUMBER_OF_PREDICTIONS = 2
@@ -709,6 +711,24 @@ class ClassifierCleanupTest(unittest.TestCase):
         self.assertTrue(processed)
         self.assertEqual(capture.grab_count, 11)
         self.assertEqual(capture.retrieve_count, 2)
+
+    def test_last_frame_is_classified_when_it_falls_between_samples(self):
+        # Samples at 0 and 10 reach the end of 20 frames, so frame 19 is added.
+        # Only the frames after the last sample are converted to images.
+        capture = FakeVideoCapture(fps=30, frame_count=20)
+        classifier, _ = import_classifier_with_fakes(capture)
+        var = FakeVar()
+        var.MAX_NUMBER_OF_PREDICTIONS = 2
+        model = FakeModel()
+
+        processed = classifier.process_message(
+            var, model, FakeRabbitMQ(), FakeVault(), {'payload': {'key': 'video'}, 'source': 'vault'}
+        )
+
+        self.assertTrue(processed)
+        self.assertEqual(len(model.track_calls), 3)
+        self.assertEqual(capture.grab_count, 20)
+        self.assertEqual(capture.retrieve_count, 2 + 9)
 
     def test_triton_recreates_missing_detection_predictor(self):
         capture = FakeVideoCapture(fps=30, frame_count=1)
