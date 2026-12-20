@@ -27,8 +27,9 @@ permissions:
   id-token: write # keyless cosign signing of the release manifest
 
 # One release at a time, so two dispatches can't pick the same tag or race on latest.
+# Dry runs queue separately, so they never replace a pending publishing run.
 concurrency:
-  group: release-${{ github.repository }}
+  group: release-${{ github.repository }}-${{ inputs.publish && 'publish' || 'dry-run' }}
   cancel-in-progress: false
 
 jobs:
