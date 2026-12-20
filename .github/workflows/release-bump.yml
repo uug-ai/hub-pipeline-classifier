@@ -26,6 +26,11 @@ permissions:
   packages: write
   id-token: write # keyless cosign signing of the release manifest
 
+# One release at a time, so two dispatches can't pick the same tag or race on latest.
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
 jobs:
   # Keep the release draft until the images are built, signed and published.
   bump-release:
@@ -60,5 +65,5 @@ jobs:
       gitops_repo: "uug-ai/gitops"
       gitops_file: "environments/staging/kerberos-hub/hub-pipeline-classifier.yaml"
       gitops_key: ".spec.template.spec.containers[0].image"
-      gitops_value: "uug-ai/hub-pipeline-classifier:${{ inputs.existing_tag || needs.bump-release.outputs.tag }}"
+      gitops_value: "ghcr.io/uug-ai/hub-pipeline-classifier:${{ inputs.existing_tag || needs.bump-release.outputs.tag }}"
     secrets: inherit
