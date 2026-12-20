@@ -567,7 +567,8 @@ def main():
     kerberos_vault = KerberosVault(
         storage_uri=var.STORAGE_URI,
         storage_access_key=var.STORAGE_ACCESS_KEY,
-        storage_secret_key=var.STORAGE_SECRET_KEY)
+        storage_secret_key=var.STORAGE_SECRET_KEY,
+        signed_urls=var.SIGNED_URLS)
 
     model = None
     consecutive_failures = 0

@@ -56,6 +56,10 @@ class VariableClass:
         self.STORAGE_URI = os.getenv("STORAGE_URI")
         self.STORAGE_ACCESS_KEY = os.getenv("STORAGE_ACCESS_KEY")
         self.STORAGE_SECRET_KEY = os.getenv("STORAGE_SECRET_KEY")
+        # "internal": ask Vault for signed URLs on the storage's internal host
+        # (classifier runs in the same cluster as the storage). "external"
+        # (default): the public host.
+        self.SIGNED_URLS = os.getenv("SIGNED_URLS", "external").strip().lower()
 
         # Feature parameters
         # The == "True" is used to convert the string to a boolean.
