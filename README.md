@@ -165,7 +165,8 @@ The incoming messages provide the necessary information to retrieve media from t
 kerberos_vault = KerberosVault(
     storage_uri = var.STORAGE_URI,
     storage_access_key = var.STORAGE_ACCESS_KEY,
-    storage_secret_key = var.STORAGE_SECRET_KEY)
+    storage_secret_key = var.STORAGE_SECRET_KEY,
+    signed_urls = var.SIGNED_URLS)
 
 # Retrieve media from the Kerberos Vault, in this case a video-file
 resp = kerberos_vault.retrieve_media(
@@ -173,6 +174,8 @@ resp = kerberos_vault.retrieve_media(
         media_type = 'video',
         media_savepath = var.MEDIA_SAVEPATH)
 ```
+
+Set `SIGNED_URLS=internal` when the classifier runs in the same cluster as the storage: Vault then signs recording URLs with the storage provider's internal host (needs Vault with `X-Kerberos-Storage-Url-Scope` support, uug-ai/vault#148). The default, `external`, uses the provider's public host.
 
 ### Object Classification
 

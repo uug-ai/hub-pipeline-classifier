@@ -7,7 +7,7 @@ class KerberosVault:
     """A class for connecting with the Kerberos Vault.
     """
 
-    def __init__(self, storage_uri, storage_access_key, storage_secret_key):
+    def __init__(self, storage_uri, storage_access_key, storage_secret_key, signed_urls='external'):
         """ Initializes the QueueProcessor object with necessary attributes.
 
         Parameters:
@@ -18,10 +18,15 @@ class KerberosVault:
             The access key for the storage service.
         storage_secret_key : str
             The secret key for the storage service.
+        signed_urls : str
+            "internal" asks Vault for signed URLs on the storage provider's
+            internal host (for classifiers running next to the storage);
+            "external" (default) gets the public host.
 
         """
 
         self.storage_uri = storage_uri
+        self.signed_urls = (signed_urls or 'external').strip().lower()
         self.storage_access_key = storage_access_key
         self.storage_secret_key = storage_secret_key
 
@@ -61,6 +66,8 @@ class KerberosVault:
             'X-Kerberos-Storage-AccessKey': '{0}'.format(self.storage_access_key),
             'X-Kerberos-Storage-SecretAccessKey': '{0}'.format(self.storage_secret_key),
         }
+        if self.signed_urls == 'internal':
+            self.headers['X-Kerberos-Storage-Url-Scope'] = 'internal'
 
         return self.headers
 

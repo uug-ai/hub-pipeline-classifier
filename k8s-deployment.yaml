@@ -42,6 +42,9 @@ spec:
               value: "52gyELgxutOXUWhF"
             - name: STORAGE_SECRET_KEY
               value: "k8DrcB@hQ5XfxDENzDKcnkxBHx"
+            # "internal": signed URLs on the storage's in-cluster host.
+            - name: SIGNED_URLS
+              value: "external"
 
             # YOLOv8 parameters
             - name: MODEL_NAME

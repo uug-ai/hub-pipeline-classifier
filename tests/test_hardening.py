@@ -360,6 +360,7 @@ class FakeVar:
     STORAGE_URI = 'storage-uri'
     STORAGE_ACCESS_KEY = 'access-key'
     STORAGE_SECRET_KEY = 'secret-key'
+    SIGNED_URLS = 'external'
     MEDIA_SAVEPATH = '/tmp/input.mp4'
     SAVE_VIDEO = False
     OUTPUT_MEDIA_SAVEPATH = '/tmp/output.mp4'
