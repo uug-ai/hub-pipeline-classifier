@@ -68,3 +68,27 @@ jobs:
       gitops_key: ".spec.template.spec.containers[0].image"
       gitops_value: "ghcr.io/uug-ai/hub-pipeline-classifier:${{ inputs.existing_tag || needs.bump-release.outputs.tag }}"
     secrets: inherit
+
+  # Smaller image without the CUDA libraries, for workers that use Triton.
+  release-cpu:
+    needs: [bump-release, release]
+    if: ${{ always() && !cancelled() && needs.release.result == 'success' }}
+    uses: uug-ai/workflows/.github/workflows/release-create.yml@main
+    with:
+      organization: uug-ai
+      project: ${{ github.event.repository.name }}
+      tag: ${{ inputs.existing_tag || needs.bump-release.outputs.tag }}
+      tag_suffix: "-cpu"
+      build_args: "TORCH_VARIANT=cpu"
+      hardened: false
+      sign: true
+      artifact_prefix: cpu
+      publish: ${{ inputs.publish }}
+      latest: false
+      docker_context: "."
+      runner_matrix: >-
+        [
+          {"architecture":"amd64","runner":"ubuntu-24.04"},
+          {"architecture":"arm64","runner":"ubuntu-24.04-arm"}
+        ]
+    secrets: inherit
