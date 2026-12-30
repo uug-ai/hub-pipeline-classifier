@@ -562,7 +562,7 @@ Workers that use Triton for inference (`INFERENCE_BACKEND=triton`) do not need t
 docker build --build-arg TORCH_VARIANT=cpu -t hub-pipeline-classifier:cpu .
 ```
 
-Keep the default image for local GPU inference. The release workflow does not publish the CPU-only image yet.
+Releases publish it as `ghcr.io/uug-ai/hub-pipeline-classifier:<tag>-cpu`, signed like the default image. Keep the default image for local GPU inference.
 
 ### Earlier releases
 
