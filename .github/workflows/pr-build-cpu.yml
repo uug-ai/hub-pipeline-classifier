@@ -1,0 +1,36 @@
+name: Build CPU-only image
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  build-cpu:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build --build-arg TORCH_VARIANT=cpu -t classifier:cpu .
+      - name: Check that PyTorch has no CUDA libraries
+        run: |
+          docker run --rm -i --entrypoint python classifier:cpu - <<'PY'
+          from importlib.metadata import distributions
+          import torch, torchvision, ultralytics
+          assert torch.version.cuda is None, torch.version.cuda
+          nvidia = [d.metadata["Name"] for d in distributions() if d.metadata["Name"].startswith("nvidia-")]
+          assert not nvidia, nvidia
+          print(torch.__version__, torchvision.__version__, ultralytics.__version__)
+          PY
+      - name: Run the tests in the image
+        # test_a_reid_export needs the export requirements, which are not in the image.
+        run: |
+          rm tests/test_a_reid_export.py
+          docker run --rm -v "$PWD/tests:/ml/tests:ro" --entrypoint python classifier:cpu \
+            -m unittest discover -s tests -v
+      - name: Report the image size
+        run: |
+          size=$(docker image inspect classifier:cpu --format '{{.Size}}')
+          compressed=$(docker save classifier:cpu | gzip -1 | wc -c)
+          echo "CPU-only image: $((size / 1000000)) MB unpacked, about $((compressed / 1000000)) MB compressed" | tee -a "$GITHUB_STEP_SUMMARY"
