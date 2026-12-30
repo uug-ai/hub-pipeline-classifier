@@ -28,8 +28,19 @@ ADD https://github.com/ultralytics/assets/releases/download/v8.1.0/yolov8n.pt /u
 COPY requirements.txt /ml/requirements.txt
 
 # Upgrade pip and install pip packages
+# TORCH_VARIANT=cpu installs PyTorch without the CUDA libraries, for workers that
+# run inference on Triton. Do not use it for local GPU inference.
+ARG TORCH_VARIANT=default
 RUN python3 -m pip install --upgrade pip wheel && \
-    python3 -m pip install --no-cache-dir -r /ml/requirements.txt 
+    case "$TORCH_VARIANT" in \
+        default) ;; \
+        cpu) grep -E '^torch(vision)?==' /ml/requirements.txt > /tmp/torch.txt && \
+             python3 -m pip install --no-cache-dir --no-deps \
+                 --index-url https://download.pytorch.org/whl/cpu -r /tmp/torch.txt && \
+             rm /tmp/torch.txt ;; \
+        *) echo "Unknown TORCH_VARIANT: $TORCH_VARIANT" >&2; exit 1 ;; \
+    esac && \
+    python3 -m pip install --no-cache-dir -r /ml/requirements.txt
 
 # Create necessary directories
 RUN mkdir -p /ml/data/input /ml/data/output

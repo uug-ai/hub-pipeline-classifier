@@ -554,6 +554,16 @@ cosign verify \
 
 Corresponding source: image `<tag>` is built from git tag `<tag>` in this repository, and the signature certificate records the exact source commit. The image also contains the Ultralytics source it uses (`/usr/src/ultralytics`); the YOLO weights come from [ultralytics/assets](https://github.com/ultralytics/assets). Third-party notices are in [NOTICE](NOTICE). The worker prints its license and source location when it starts.
 
+### CPU-only image
+
+Workers that use Triton for inference (`INFERENCE_BACKEND=triton`) do not need the CUDA libraries that come with PyTorch. Build a smaller image without them:
+
+```bash
+docker build --build-arg TORCH_VARIANT=cpu -t hub-pipeline-classifier:cpu .
+```
+
+Keep the default image for local GPU inference. The release workflow does not publish the CPU-only image yet.
+
 ### Earlier releases
 
 All earlier tags of this repository and all images published before this license file was added are also licensed under AGPL-3.0-only.
