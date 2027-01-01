@@ -509,7 +509,9 @@ def _process_video_message(var, model, rabbitmq, kerberos_vault, message, tracke
             video_out.release()
         if video_reader is not None:
             video_reader.close()
-        cv2.destroyAllWindows()
+        if var.PLOT:
+            # The image has the headless OpenCV, whose window functions raise.
+            cv2.destroyAllWindows()
         rabbitmq.process_data_events()
         if var.LOGGING:
             print('Cleanup complete\n\n')

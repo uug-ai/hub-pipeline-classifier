@@ -758,7 +758,7 @@ class ClassifierCleanupTest(unittest.TestCase):
 
         self.assertFalse(processed)
         self.assertTrue(capture.released)
-        cv2.destroyAllWindows.assert_called_once()
+        cv2.destroyAllWindows.assert_not_called()
 
     def test_successful_message_releases_capture_and_writer(self):
         capture = FakeVideoCapture(fps=30, frame_count=1)
@@ -774,7 +774,7 @@ class ClassifierCleanupTest(unittest.TestCase):
         self.assertTrue(processed)
         self.assertTrue(capture.released)
         self.assertTrue(FakeVideoWriter.instances[0].released)
-        cv2.destroyAllWindows.assert_called_once()
+        cv2.destroyAllWindows.assert_not_called()
 
     def test_process_message_resets_tracker_state_between_messages(self):
         capture = FakeVideoCapture(fps=30, frame_count=1)
