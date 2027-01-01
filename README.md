@@ -12,6 +12,7 @@ To correctly install the necessary dependencies, run the following command. It i
 python -m venv venv
 source ./venv/bin/activate
 pip install -r requirements.txt
+pip install --no-deps -r requirements-no-deps.txt
 ```
 
 ## Features & Corresponding .env Variables
@@ -99,7 +100,7 @@ With `TRACKER_REID_BACKEND=triton`, both neural networks run on the Triton serve
 
 With `TRACKER_REID_BACKEND=local`, the appearance encoder runs in each worker and uses Ultralytics' automatic device selection. Official weights may be downloaded on first use. Pre-provision local weights for offline/multi-worker use. `yolo11n-cls.pt` provides general classification features, not a specialized person/vehicle identity model; evaluate a suitable encoder for your footage.
 
-This requires the updated dependencies (`ultralytics==8.3.203` and `lap==0.5.12`): rebuild the container or reinstall `requirements.txt`. The older pinned Ultralytics version did not implement BoT-SORT ReID. Detector confidence, resolution, frame sampling, and result filtering are not changed by this switch. Named dominant colors from `FIND_DOMINANT_COLORS` remain output metadata and are not used for association.
+This requires the updated dependencies (`ultralytics==8.3.203` and `lap==0.5.12`): rebuild the container or reinstall `requirements.txt` and `requirements-no-deps.txt`. The older pinned Ultralytics version did not implement BoT-SORT ReID. Detector confidence, resolution, frame sampling, and result filtering are not changed by this switch. Named dominant colors from `FIND_DOMINANT_COLORS` remain output metadata and are not used for association.
 
 Appearance is combined with motion/overlap constraints; it does not guarantee recovery through complete occlusion or distinguish visually identical objects. This integration uses the library's feature smoothing, without a custom occlusion-aware feature-update policy. Track and appearance history reset between video messages; this is not cross-recording re-identification.
 

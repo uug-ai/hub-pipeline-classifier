@@ -1,0 +1,8 @@
+# Installed with --no-deps. Everything they need is in requirements.txt.
+# ultralytics and uugai_python_color_prediction ask for opencv-python, which needs
+# libGL; opencv-python-headless has the same module without it.
+# python-queue-reader and uugai_python_color_prediction pin old releases of pillow,
+# setuptools and urllib3 that have known vulnerabilities.
+python-queue-reader==1.2
+ultralytics==8.3.203
+uugai_python_color_prediction==3.0.0

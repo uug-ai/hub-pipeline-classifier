@@ -1,5 +1,32 @@
-# Use the official Python 3.10 slim-bookworm as base image
-FROM python:3.12-slim-bookworm
+# Wolfi is glibc based, so the PyTorch and OpenCV wheels work on it, and its
+# packages are patched continuously. The digest pins the base; `apk upgrade`
+# takes the newer fixes.
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:b21adfae7b9dbb0d111b082ad484b38ec007d86b3bdc5b67b2bdeafbeebb82d1 AS base
+
+# The FFmpeg package in Wolfi has no NVIDIA decoder, which
+# utils/VideoFrameReader.py uses on a GPU. This builds ffmpeg and ffprobe with
+# only what that file needs. Scanners do not see this copy: raise FFMPEG_VERSION
+# when FFmpeg publishes a release.
+FROM base AS ffmpeg
+ARG FFMPEG_VERSION=n9.1
+ARG NV_CODEC_HEADERS_VERSION=n12.0.16.1
+RUN apk add --no-cache build-base nasm pkgconf
+ADD https://github.com/FFmpeg/nv-codec-headers.git#${NV_CODEC_HEADERS_VERSION} /src/nv-codec-headers
+ADD https://github.com/FFmpeg/FFmpeg.git#${FFMPEG_VERSION} /src/ffmpeg
+WORKDIR /src/ffmpeg
+RUN make -C /src/nv-codec-headers PREFIX=/usr install && \
+    ./configure --prefix=/opt/ffmpeg --disable-everything --disable-autodetect \
+        --disable-doc --disable-debug --disable-network --disable-ffplay \
+        --enable-ffnvcodec --enable-cuvid --enable-nvdec \
+        --enable-protocol=file,pipe \
+        --enable-demuxer=mov,matroska,mpegts,h264 --enable-parser=h264,aac \
+        --enable-decoder=h264,h264_cuvid,aac --enable-hwaccel=h264_nvdec \
+        --enable-bsf=h264_mp4toannexb,extract_extradata \
+        --enable-encoder=rawvideo,wrapped_avframe --enable-muxer=rawvideo,null \
+        --enable-filter=select,hwdownload,format,scale,null && \
+    make -j"$(nproc)" install
+
+FROM base
 LABEL org.opencontainers.image.source=https://github.com/uug-ai/hub-pipeline-classifier
 LABEL org.opencontainers.image.licenses=AGPL-3.0-only
 
@@ -8,24 +35,23 @@ ADD https://github.com/ultralytics/assets/releases/download/v0.0.0/Arial.ttf \
     https://github.com/ultralytics/assets/releases/download/v0.0.0/Arial.Unicode.ttf \
     /root/.config/Ultralytics/
     
-# Install linux packages and clean up (clean-up added, last line)
-RUN apt-get update && apt-get install --no-install-recommends -y \
-    python3-pip git zip curl ffmpeg htop libgl1 libglib2.0-0 libpython3-dev gnupg g++ libusb-1.0-0 && \
-    apt-get clean && rm -rf /var/lib/apt/lists/*
+# Runtime packages only. All Python packages below have binary wheels or are pure Python.
+RUN apk upgrade --no-cache && apk add --no-cache \
+    python-3.12 py3.12-pip ca-certificates-bundle curl libgomp libstdc++
+
+COPY --from=ffmpeg /opt/ffmpeg/bin/ /usr/bin/
 
 # Create working directory
 WORKDIR /usr/src/ultralytics
 
-# Clone the repository
-RUN git clone https://github.com/ultralytics/ultralytics /usr/src/ultralytics
-# Match the version installed from requirements.txt
-RUN cd /usr/src/ultralytics && git checkout v8.3.203
+# The source of the version installed from requirements.txt
+ADD https://github.com/ultralytics/ultralytics.git#v8.3.203 /usr/src/ultralytics
 
 # Add yolov8n.pt model
 ADD https://github.com/ultralytics/assets/releases/download/v8.1.0/yolov8n.pt /usr/src/ultralytics/
 
 # Copy requirements.txt including the needed python packages
-COPY requirements.txt /ml/requirements.txt
+COPY requirements.txt requirements-no-deps.txt /ml/
 
 # Upgrade pip and install pip packages
 # TORCH_VARIANT=cpu installs PyTorch without the CUDA libraries, for workers that
@@ -40,7 +66,8 @@ RUN python3 -m pip install --upgrade pip wheel && \
              rm /tmp/torch.txt ;; \
         *) echo "Unknown TORCH_VARIANT: $TORCH_VARIANT" >&2; exit 1 ;; \
     esac && \
-    python3 -m pip install --no-cache-dir -r /ml/requirements.txt
+    python3 -m pip install --no-cache-dir -r /ml/requirements.txt && \
+    python3 -m pip install --no-cache-dir --no-deps -r /ml/requirements-no-deps.txt
 
 # Create necessary directories
 RUN mkdir -p /ml/data/input /ml/data/output
