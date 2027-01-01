@@ -10,7 +10,7 @@ Ultralytics YOLO
   License: AGPL-3.0
   Source: https://github.com/ultralytics/ultralytics
   Used as the `ultralytics` Python package (version pinned in
-  requirements.txt). The container image also contains the matching
+  requirements-no-deps.txt). The container image also contains the matching
   Ultralytics source at /usr/src/ultralytics.
 
 YOLO model weights (yolov8*, yolo11*, yolo26*)
@@ -18,5 +18,10 @@ YOLO model weights (yolov8*, yolo11*, yolo26*)
   License: AGPL-3.0
   Source: https://github.com/ultralytics/assets
 
-Other Python dependencies (requirements.txt) and the Debian packages in the
-container image are distributed under their own licenses.
+FFmpeg 9.1 (tag n9.1)
+  Copyright (c) the FFmpeg developers
+  License: LGPL-2.1-or-later (text in /usr/share/licenses/ffmpeg in the image)
+  Source: https://github.com/FFmpeg/FFmpeg, built unmodified by the Dockerfile.
+
+Other Python dependencies (requirements.txt, requirements-no-deps.txt) and the
+Wolfi packages in the container image are distributed under their own licenses.

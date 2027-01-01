@@ -17,14 +17,16 @@ WORKDIR /src/ffmpeg
 RUN make -C /src/nv-codec-headers PREFIX=/usr install && \
     ./configure --prefix=/opt/ffmpeg --disable-everything --disable-autodetect \
         --disable-doc --disable-debug --disable-network --disable-ffplay \
-        --enable-ffnvcodec --enable-cuvid --enable-nvdec \
+        --enable-ffnvcodec --enable-cuda --enable-cuvid --enable-nvdec \
         --enable-protocol=file,pipe \
         --enable-demuxer=mov,matroska,mpegts,h264 --enable-parser=h264,aac \
         --enable-decoder=h264,h264_cuvid,aac --enable-hwaccel=h264_nvdec \
         --enable-bsf=h264_mp4toannexb,extract_extradata \
-        --enable-encoder=rawvideo,wrapped_avframe --enable-muxer=rawvideo,null \
-        --enable-filter=select,hwdownload,format,scale,null && \
-    make -j"$(nproc)" install
+        --enable-encoder=rawvideo,wrapped_avframe,pcm_s16le --enable-muxer=rawvideo,null \
+        --enable-filter=select,hwdownload,format,scale,null,aresample,aformat,anull && \
+    make -j"$(nproc)" install && \
+    install -Dm644 -t /opt/ffmpeg/licenses LICENSE.md COPYING.LGPLv2.1 && \
+    /opt/ffmpeg/bin/ffmpeg -hide_banner -hwaccels | grep -qx cuda
 
 FROM base
 LABEL org.opencontainers.image.source=https://github.com/uug-ai/hub-pipeline-classifier
@@ -40,6 +42,7 @@ RUN apk upgrade --no-cache && apk add --no-cache \
     python-3.12 py3.12-pip ca-certificates-bundle curl libgomp libstdc++
 
 COPY --from=ffmpeg /opt/ffmpeg/bin/ /usr/bin/
+COPY --from=ffmpeg /opt/ffmpeg/licenses/ /usr/share/licenses/ffmpeg/
 
 # Create working directory
 WORKDIR /usr/src/ultralytics
